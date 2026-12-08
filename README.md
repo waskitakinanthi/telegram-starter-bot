@@ -1,58 +1,264 @@
-# Telegram starter bot
+const fs = require("fs");
+const path = require("path");
+const TelegramBot = require("node-telegram-bot-api");
 
-[![Deploy to FadeHost](https://fadehost.com/deploy-button.svg)](https://laplace.fadehost.com/register?intent=bot&repo=https://github.com/FadeHost/telegram-starter-bot)
+// Ambil token dari Environment Variable panel (atau isi cadangan sementara)
+const BOT_TOKEN =
+  process.env.TELEGRAM_BOT_TOKEN ||
+  "9080926847:AAFXbdFN_JcluPpuTBEERVRvGYxqP1yVsOc";
 
-A small Telegram bot to deploy in one click and then make your own: `/start`,
-`/help`, `/ping`, `/id`, an inline button and an echo. Node.js and
-[grammY](https://grammy.dev). Runs in polling mode by default, so it needs no
-web address; switch to webhook mode when you have one.
+const bot = new TelegramBot(BOT_TOKEN, { polling: true });
 
-## Run it on FadeHost
+const PEPENGET_DB_PATH = path.join(__dirname, "pepenget_users.json");
+const CHAT_STATE = {};
+const KLIK_SUDAH_DIPROSES = new Set();
 
-1. In Telegram, talk to [@BotFather](https://t.me/BotFather), send `/newbot`,
-   and copy the token.
-2. In the FadeHost panel, Apps, Host something, choose Telegram bot and this
-   template, paste the token, deploy.
-3. Send `/start` to your bot.
+// ------------------------------------------------------------------------------
+// 1. TEKS & LABEL MENU
+// ------------------------------------------------------------------------------
+const LABEL_TITI_MANGSA = "Ŧiti Måṅså";
+const LABEL_TEMOKAKE = "Tĕmokaké Ŧiti Måṅså";
+const LABEL_MUMULE = "Mumulé Kaᶇ Sumaré";
+const LABEL_PITULUNGAN = "Pituluṅan";
 
-The free tier (256 MB) runs it comfortably. Paid tiers add an always-on web
-address, which webhook mode can use.
+const PROMPT_TEMOKAKE =
+  "tulis ŧiŧi måṅså kaᶇ dikaᶉṣakaké kaṇṭi bĕnĕᶉ miturut panaṅgalan kaᶇ pṛlu kasumurubi..\n" +
+  "upamané :\n" +
+  "jåwå 1.1.1900\n" +
+  "masèhi 1/1/2000\n" +
+  "hijriyaꞕ 1-1-1450";
 
-## Run it anywhere else
+const PROMPT_MUMULE =
+  "tulis ŧiŧi måṅså tilaᶉ doñå kaṇṭi bĕnĕᶉ miturut panaṅgalan kaᶇ pṛlu kasumurubi..\n" +
+  "upamané :\n" +
+  "jåwå 1.1.1900\n" +
+  "masèhi 1/1/2000\n" +
+  "hijriyaꞕ 1-1-1450";
 
-```bash
-npm install
-TELEGRAM_BOT_TOKEN=123456789:AAF... npm start
-```
+const TEKS_PITULUNGAN =
+  "ALMANAK JAWA\n" +
+  "Ṅĕmot pananggalan jåwå kaṇṭi jaṅkĕp, ugå nĕmot panaṅgalan hijriyah astronomis lan aritmatis, " +
+  "panaṅgalan çåkå jåwå lan pèᶉṣiyaꞕ. Pawukon lan praboté ugå jaṅkĕp kamot in panaṅgalan iki, " +
+  "ora kèri tumbuk wuku lan liyå liyané. yèn ṇaᶉṣakaké sabèn kålå måṅså kan wus tinamtokaké " +
+  'bakal nåmpå péléṅĕt panaṅgalan jåwå biså dipilih "sĕdyå", sawatårå yèn ora kapurih supåyå ' +
+  'nĕtĕpaké in pilihan "suwuᶇ".';
 
-## Webhook mode
+function bersihkanTeks(teks) {
+  if (!teks) return "";
+  return teks
+    .replace(/\b(pantangan|sangkar)\b/gi, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
-Telegram pushes updates to your app instead of the app asking. Set:
+// ------------------------------------------------------------------------------
+// 2. PENYIMPANAN STATUS PEPENGET (sĕdyå / suwuᶇ)
+// ------------------------------------------------------------------------------
+function muatPepenget() {
+  try {
+    if (fs.existsSync(PEPENGET_DB_PATH)) {
+      const raw = fs.readFileSync(PEPENGET_DB_PATH, "utf-8");
+      return new Set(JSON.parse(raw).map(Number));
+    }
+  } catch (err) {
+    console.error("Gagal membaca pepenget_users.json:", err.message);
+  }
+  return new Set();
+}
 
-| Variable | Value |
-| --- | --- |
-| `TELEGRAM_MODE` | `webhook` |
-| `WEBHOOK_URL` | the app's public https address, e.g. `https://my-bot.fadehost.app` |
-| `WEBHOOK_SECRET` | any random string (recommended); Telegram sends it with every update and the bot refuses updates without it |
-| `PORT` | the port to listen on (set for you on FadeHost) |
+function simpanPepenget(usersSet) {
+  const arr = Array.from(usersSet).sort((a, b) => a - b);
+  fs.writeFileSync(PEPENGET_DB_PATH, JSON.stringify(arr, null, 2), "utf-8");
+}
 
-Telegram only delivers webhooks to ports 443, 80, 88 and 8443 over https with
-a valid certificate. A FadeHost web address on 443 meets that as it is.
+function togglePepenget(chatId) {
+  const users = muatPepenget();
+  if (users.has(chatId)) {
+    users.delete(chatId);
+    simpanPepenget(users);
+    return false;
+  }
+  users.add(chatId);
+  simpanPepenget(users);
+  return true;
+}
 
-## Make it yours
+function statusPepenget(chatId) {
+  return muatPepenget().has(chatId);
+}
 
-Everything the bot does is in `src/commands.js`. Add a command:
+// ------------------------------------------------------------------------------
+// 3. KEYBOARD MENU UTAMA TETAP (2x2) & SUB-MENU INLINE
+// ------------------------------------------------------------------------------
+function kbMenuUtama() {
+  return {
+    reply_markup: {
+      keyboard: [
+        [{ text: LABEL_TITI_MANGSA }, { text: LABEL_TEMOKAKE }],
+        [{ text: LABEL_MUMULE }, { text: LABEL_PITULUNGAN }],
+      ],
+      resize_keyboard: true,
+      is_persistent: true,
+    },
+  };
+}
 
-```js
-bot.command("weather", (ctx) => ctx.reply("Sunny."))
-```
+function kbSubKalender() {
+  return {
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Pawukon", callback_data: "sub_pawukon" },
+          { text: "Tumbuk Wuku", callback_data: "sub_tumbuk_wuku" },
+        ],
+      ],
+    },
+  };
+}
 
-Rules that keep bots healthy: answer callback queries (`ctx.answerCallbackQuery`)
-so buttons stop spinning, keep long work off the update handler, and never log
-the token.
+function kbSubPitulungan(chatId) {
+  const label = statusPepenget(chatId) ? "Pepenget: sĕdyå" : "Pepenget: suwuᶇ";
+  return {
+    reply_markup: {
+      inline_keyboard: [[{ text: label, callback_data: "toggle_pepenget" }]],
+    },
+  };
+}
 
-## Environment
+// ------------------------------------------------------------------------------
+// 4. HANDLER PERINTAH, TOMBOL MENU & CALLBACK
+// ------------------------------------------------------------------------------
+bot.onText(/^\/(start|menu)(?:@\w+)?$/i, (msg) => {
+  const chatId = msg.chat.id;
+  CHAT_STATE[chatId] = {};
+  bot.sendMessage(chatId, "<b>mĕnu utama</b>", {
+    parse_mode: "HTML",
+    ...kbMenuUtama(),
+  });
+});
 
-See `.env.example`.
+bot.on("message", (msg) => {
+  if (!msg.text || msg.text.startsWith("/")) return;
 
-MIT licensed. Built and maintained by FadeHost.
+  const chatId = msg.chat.id;
+  const teks = msg.text.trim();
+
+  if (teks === LABEL_TITI_MANGSA) {
+    CHAT_STATE[chatId] = { tanggal_aktif: teks };
+    bot.sendMessage(
+      chatId,
+      bersihkanTeks(
+        `<b>${LABEL_TITI_MANGSA}</b>\n<i>(Mode uji tampilan menu Node.js — data sheet belum dimuat)</i>`
+      ),
+      { parse_mode: "HTML", ...kbSubKalender() }
+    );
+    return;
+  }
+
+  if (teks === LABEL_TEMOKAKE) {
+    CHAT_STATE[chatId] = { mode: "temokake" };
+    bot.sendMessage(chatId, bersihkanTeks(PROMPT_TEMOKAKE), {
+      parse_mode: "HTML",
+      ...kbMenuUtama(),
+    });
+    return;
+  }
+
+  if (teks === LABEL_MUMULE) {
+    CHAT_STATE[chatId] = { mode: "mumule" };
+    bot.sendMessage(chatId, bersihkanTeks(PROMPT_MUMULE), {
+      parse_mode: "HTML",
+      ...kbMenuUtama(),
+    });
+    return;
+  }
+
+  if (teks === LABEL_PITULUNGAN) {
+    CHAT_STATE[chatId] = {};
+    bot.sendMessage(chatId, bersihkanTeks(TEKS_PITULUNGAN), {
+      parse_mode: "HTML",
+      ...kbSubPitulungan(chatId),
+    });
+    return;
+  }
+
+  const mode = (CHAT_STATE[chatId] || {}).mode;
+
+  if (mode === "temokake") {
+    CHAT_STATE[chatId] = { mode: null, tanggal_aktif: teks };
+    bot.sendMessage(
+      chatId,
+      bersihkanTeks(
+        `<b>${LABEL_TEMOKAKE}</b>\nInput: <code>${teks}</code>\n<i>(Mode uji tampilan menu Node.js — data sheet belum dimuat)</i>`
+      ),
+      { parse_mode: "HTML", ...kbSubKalender() }
+    );
+    return;
+  }
+
+  if (mode === "mumule") {
+    CHAT_STATE[chatId] = { mode: null, tanggal_aktif: teks };
+    bot.sendMessage(
+      chatId,
+      bersihkanTeks(
+        `<b>${LABEL_MUMULE}</b>\nInput: <code>${teks}</code>\n<i>(Mode uji tampilan menu Node.js — data sheet belum dimuat)</i>`
+      ),
+      { parse_mode: "HTML", ...kbMenuUtama() }
+    );
+    return;
+  }
+
+  bot.sendMessage(chatId, "<b>mĕnu utama</b>", {
+    parse_mode: "HTML",
+    ...kbMenuUtama(),
+  });
+});
+
+bot.on("callback_query", (query) => {
+  if (!query || !query.id || KLIK_SUDAH_DIPROSES.has(query.id)) return;
+  KLIK_SUDAH_DIPROSES.add(query.id);
+  if (KLIK_SUDAH_DIPROSES.size > 5000) {
+    const firstKey = KLIK_SUDAH_DIPROSES.values().next().value;
+    KLIK_SUDAH_DIPROSES.delete(firstKey);
+  }
+
+  bot.answerCallbackQuery(query.id).catch(() => {});
+
+  const chatId = query.message.chat.id;
+  const data = query.data;
+
+  if (data === "toggle_pepenget") {
+    togglePepenget(chatId);
+    bot
+      .editMessageReplyMarkup(kbSubPitulungan(chatId).reply_markup, {
+        chat_id: chatId,
+        message_id: query.message.message_id,
+      })
+      .catch(() => {});
+  } else if (data === "sub_pawukon") {
+    const tgl = (CHAT_STATE[chatId] || {}).tanggal_aktif || "-";
+    bot.sendMessage(
+      chatId,
+      bersihkanTeks(
+        `<b>Pawukon</b>\nAcuan: <code>${tgl}</code>\n<i>(Menunggu integrasi data sheet)</i>`
+      ),
+      { parse_mode: "HTML", ...kbSubKalender() }
+    );
+  } else if (data === "sub_tumbuk_wuku") {
+    const tgl = (CHAT_STATE[chatId] || {}).tanggal_aktif || "-";
+    bot.sendMessage(
+      chatId,
+      bersihkanTeks(
+        `<b>Tumbuk Wuku</b>\nAcuan: <code>${tgl}</code>\n<i>(Menunggu integrasi data sheet — 3 penanggalan: Jåwå, Hijriyaꞕ, Masèhi)</i>`
+      ),
+      { parse_mode: "HTML", ...kbSubKalender() }
+    );
+  }
+});
+
+bot.on("polling_error", (err) => {
+  console.error("[Polling Error]:", err.message);
+});
+
+console.log("Bagian 1 Node.js (Menu & Teks Bot) aktif. Silakan uji di Telegram.");
