@@ -6,7 +6,7 @@
   "packages": {
     "": {
       "name": "fadehost-telegram-starter-bot",
-      "version": "1.0.0",
+      "version": "1.0.0",jshshhhhh
       "license": "MIT",
       "dependencies": {
         "grammy": "^1.30.0"
