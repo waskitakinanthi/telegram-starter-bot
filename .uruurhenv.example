@@ -1,6 +1,6 @@
 # From @BotFather in Telegram: /newbot, then copy the token.
 TELEGRAM_BOT_TOKEN=
-
+heuauuueygh
 # polling (default) or webhook. Webhook needs a public https address.
 TELEGRAM_MODE=polling
 
