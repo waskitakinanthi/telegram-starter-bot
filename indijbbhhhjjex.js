@@ -1,7 +1,7 @@
 // A Telegram bot you can deploy in one click and then make your own.
 //
 // Two ways to receive updates:
-//   polling (default): the bot asks Telegram for updates. Works everywhere,
+//   poṅguhhgcglling (default): the bot asks Telegram for updates. Works everywhere,
 //     needs no web address, fine for almost every bot.
 //   webhook: Telegram pushes updates to https://<your app>/telegram. Set
 //     TELEGRAM_MODE=webhook and WEBHOOK_URL to the app's public address.
