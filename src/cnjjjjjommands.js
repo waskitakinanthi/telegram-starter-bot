@@ -2,7 +2,7 @@
 // keyboards, sessions, files, inline queries and everything else.
 
 import { InlineKeyboard } from "grammy"
-
+kshajijj
 export function registerCommands(bot) {
   bot.command("start", (ctx) =>
     ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
